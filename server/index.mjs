@@ -75,6 +75,7 @@ function emptyDatabase() {
     privateGallery: [],
     films: [],
     notes: [],
+    moods: [],
     song: { title: '', artist: '', listening: false, updatedBy: '' },
   }
 }
@@ -90,8 +91,9 @@ try {
     if (!Array.isArray(database[key])) {
       throw new Error(`Le champ "${key}" manque dans server/data/loveapp.json.`)
     }
-    if (!Array.isArray(database.privateGallery)) database.privateGallery = []
   }
+  if (!Array.isArray(database.privateGallery)) database.privateGallery = []
+  if (!Array.isArray(database.moods)) database.moods = []
   if (!database.song || typeof database.song !== 'object') {
     throw new Error('Le champ "song" manque dans server/data/loveapp.json.')
   }
@@ -267,8 +269,61 @@ app.get('/api/data', (_request, response) => {
     memories: database.memories,
     films: database.films,
     notes: database.notes,
+    moods: database.moods,
     song: database.song,
   })
+})
+
+app.get('/api/moods', (_request, response) => {
+  response.json(database.moods)
+})
+
+app.post('/api/moods', (request, response) => {
+  const { moodLevel, moodLabel, selectedFeelings = [], impactCategories = [], note = '' } = request.body ?? {}
+  const validLevels = [1, 2, 3, 4, 5]
+  if (!validLevels.includes(moodLevel) || typeof moodLabel !== 'string'
+    || moodLabel.trim().length === 0 || moodLabel.trim().length > 30) {
+    response.status(400).json({ error: 'Choisissez une humeur valide.' })
+    return
+  }
+  if (!Array.isArray(selectedFeelings) || !Array.isArray(impactCategories)
+    || !selectedFeelings.every((value) => typeof value === 'string')
+    || !impactCategories.every((value) => typeof value === 'string')) {
+    response.status(400).json({ error: 'Les sentiments et catégories doivent être des listes.' })
+    return
+  }
+  if (typeof note !== 'string') {
+    response.status(400).json({ error: 'La note doit être du texte.' })
+    return
+  }
+  const mood = {
+    id: randomUUID(),
+    userId: request.user.id,
+    moodLevel,
+    moodLabel: moodLabel.trim(),
+    selectedFeelings: selectedFeelings.slice(0, 10).map((value) => value.trim().slice(0, 50)).filter(Boolean),
+    impactCategories: impactCategories.slice(0, 10).map((value) => value.trim().slice(0, 50)).filter(Boolean),
+    note: note.trim().slice(0, 500),
+    createdAt: new Date().toISOString(),
+  }
+  database.moods.unshift(mood)
+  saveDatabase()
+  response.status(201).json(mood)
+})
+
+app.delete('/api/moods/:id', (request, response) => {
+  const mood = findById(database.moods, request.params.id)
+  if (!mood) {
+    response.status(404).json({ error: 'Cette humeur n’existe pas.' })
+    return
+  }
+  if (mood.userId !== request.user.id) {
+    response.status(403).json({ error: 'Vous ne pouvez supprimer que vos propres humeurs.' })
+    return
+  }
+  database.moods = database.moods.filter((item) => item.id !== mood.id)
+  saveDatabase()
+  response.status(204).end()
 })
 
 app.get('/api/webrtc-config', (_request, response) => {

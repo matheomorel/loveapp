@@ -18,6 +18,8 @@ import {
   X,
 } from 'lucide-react'
 import { io, type Socket } from 'socket.io-client'
+import { MoodPage, type MoodEntry } from './MoodPage'
+import { getMoodAppearance } from './moods'
 import './App.css'
 
 type User = { id: string; username: string; displayName: string }
@@ -70,11 +72,12 @@ type AppData = {
   memories: Memory[]
   films: Film[]
   notes: Note[]
+  moods: MoodEntry[]
   song: Song
 }
 type WatchState = { source: string; currentTime: number; playing: boolean; updatedAt: number }
 type CallSignal = { from: User; payload?: RTCSessionDescriptionInit | RTCIceCandidateInit }
-type Page = 'accueil' | 'dates' | 'souvenirs' | 'galerie-secrete' | 'films' | 'notes' | 'musique'
+type Page = 'accueil' | 'dates' | 'souvenirs' | 'galerie-secrete' | 'films' | 'notes' | 'musique' | 'emotions'
 
 const navigation: { id: Page; label: string; icon: typeof Heart }[] = [
   { id: 'accueil', label: 'Accueil', icon: Heart },
@@ -84,6 +87,7 @@ const navigation: { id: Page; label: string; icon: typeof Heart }[] = [
   { id: 'films', label: 'Films ensemble', icon: Clapperboard },
   { id: 'notes', label: 'Nos notes', icon: MessageCircle },
   { id: 'musique', label: 'Musique', icon: Music2 },
+  { id: 'emotions', label: 'Nos émotions', icon: Heart },
 ]
 
 async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -892,6 +896,7 @@ function CoupleApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     films: 'Construisez votre liste et lancez une séance à distance.',
     notes: 'Des petits mots, des likes et des commentaires.',
     musique: 'Dites à l’autre ce qui accompagne votre moment.',
+    emotions: 'Posez des mots sur vos émotions et regardez-les ensemble.',
   }
 
   return (
@@ -912,6 +917,17 @@ function CoupleApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             </button>
           ))}
         </nav>
+        <select
+          className="mobile-section-select"
+          value={page}
+          aria-label="Choisir une section"
+          onChange={(event) => {
+            const selectedPage = navigation.find(({ id }) => id === event.currentTarget.value)
+            if (selectedPage) void navigate(selectedPage.id)
+          }}
+        >
+          {navigation.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </select>
         <div className="sidebar-bottom">
           <div className="couple-status">
             <span className={`status-dot ${partnerOnline ? 'online' : ''}`} />
@@ -960,6 +976,13 @@ function CoupleApp({ user, onLogout }: { user: User; onLogout: () => void }) {
           onLike={(id) => void perform(() => api(`/api/notes/${id}/like`, { method: 'POST' }))} />}
         {page === 'musique' && <MusicPage data={data} user={user} songForm={songForm}
           setSongForm={setSongForm} onSave={updateSong} />}
+        {page === 'emotions' && <MoodPage
+          moods={data.moods ?? []}
+          users={data.users}
+          user={user}
+          onCreate={(mood) => perform(() => api('/api/moods', jsonBody(mood)), 'Votre émotion est ajoutée au bocal.')}
+          onDelete={(id) => perform(() => api(`/api/moods/${id}`, { method: 'DELETE' }), 'Votre émotion a été supprimée.')}
+        />}
 
         <section className="call-dock">
           <div className="call-dock-copy">
@@ -1013,6 +1036,12 @@ function Dashboard({
   const nextDate = [...data.dates].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())[0]
   const recentMemories = data.memories.slice(0, 3)
   const latestNote = data.notes[0]
+  const partnerMood = partner
+    ? data.moods
+      .filter((entry) => entry.userId === partner.id)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]
+    : undefined
+  const partnerMoodAppearance = partnerMood ? getMoodAppearance(partnerMood.moodLevel) : undefined
   const [randomMemoryId, setRandomMemoryId] = useState('')
 
   function chooseRandomMemory() {
@@ -1081,6 +1110,26 @@ function Dashboard({
             <span className={`listening-dot ${data.song.listening ? 'active' : ''}`} />
           </div>
           <p className="song-owner">{data.song.updatedBy === user.id ? 'Ajoutée par toi' : data.song.title ? 'Partagée par ton partenaire' : 'Aucune musique partagée'}</p>
+        </section>
+
+        <section className="content-card partner-mood-widget">
+          <CardHeading
+            eyebrow={partner?.displayName ?? 'Votre partenaire'}
+            title="Sa dernière émotion"
+            action="Voir les bocaux"
+            onAction={() => setPage('emotions')}
+          />
+          {partnerMood && partnerMoodAppearance ? (
+            <div className="partner-mood-summary">
+              <span className="partner-mood-face" style={{ background: partnerMoodAppearance.color }}>
+                {partnerMoodAppearance.face}
+              </span>
+              <div>
+                <strong>{partnerMood.moodLabel}</strong>
+                <span>{displayDate(partnerMood.createdAt)}</span>
+              </div>
+            </div>
+          ) : <EmptyState text="Aucune émotion partagée pour le moment." />}
         </section>
 
         <section className="content-card presence-widget">

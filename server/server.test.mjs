@@ -186,6 +186,22 @@ test('comptes, changement obligatoire, données partagées et événements temps
   assert.equal(sharedData.result.notes[0].likes.length, 1)
   assert.equal(sharedData.result.notes[0].comments[0].text, 'Moi aussi !')
   assert.equal(sharedData.result.song.title, 'Notre chanson')
+  assert.deepEqual(sharedData.result.moods, [])
+
+  const mood = await request('/api/moods', firstLogin.cookie, {
+    method: 'POST',
+    body: JSON.stringify({
+      moodLevel: 5,
+      moodLabel: 'Très bon',
+      selectedFeelings: ['Joyeux', 'Aimé'],
+      impactCategories: ['Relationnel'],
+      note: 'Une très belle soirée ensemble.',
+    }),
+  })
+  assert.equal(mood.response.status, 201)
+  assert.equal(mood.result.userId, persistedMathéo.id)
+  assert.equal(mood.result.note, 'Une très belle soirée ensemble.')
+
 
   const normalData = await request('/api/data', firstLogin.cookie)
   assert.equal(Object.hasOwn(normalData.result, 'privateGallery'), false)
@@ -241,6 +257,26 @@ test('comptes, changement obligatoire, données partagées et événements temps
 
   const mathéoSocket = await connectAuthenticatedSocket(firstLogin.cookie)
   const lénaSocket = await connectAuthenticatedSocket(lenaLogin.cookie)
+  const invalidMood = await request('/api/moods', lenaLogin.cookie, {
+    method: 'POST',
+    body: JSON.stringify({
+      moodLevel: 6,
+      moodLabel: 'Impossible',
+      selectedFeelings: [],
+      impactCategories: [],
+      note: '',
+    }),
+  })
+  assert.equal(invalidMood.response.status, 400)
+  const moodsSeenByLena = await request('/api/moods', lenaLogin.cookie)
+  assert.equal(moodsSeenByLena.response.status, 200)
+  assert.equal(moodsSeenByLena.result[0].moodLabel, 'Très bon')
+  const unauthorizedMoodDelete = await request(`/api/moods/${mood.result.id}`, lenaLogin.cookie, { method: 'DELETE' })
+  assert.equal(unauthorizedMoodDelete.response.status, 403)
+  const moodNotification = once(lénaSocket, 'data:changed')
+  const deletedMood = await request(`/api/moods/${mood.result.id}`, firstLogin.cookie, { method: 'DELETE' })
+  assert.equal(deletedMood.response.status, 204)
+  await moodNotification
   const dataNotification = once(lénaSocket, 'data:changed')
   await request('/api/song', firstLogin.cookie, {
     method: 'PATCH',
