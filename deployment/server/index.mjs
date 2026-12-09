@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypt
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import compression from 'compression'
 import express from 'express'
 import multer from 'multer'
 import { createServer } from 'node:http'
@@ -15,6 +16,7 @@ const uploadDirectory = process.env.LOVEAPP_DATA_DIR
 const privateUploadDirectory = path.join(dataDirectory, 'private-uploads')
 const databasePath = path.join(dataDirectory, 'loveapp.json')
 const port = Number(process.env.PORT ?? 3001)
+const distDirectory = path.join(root, 'dist')
 const sessionLifetime = 14 * 24 * 60 * 60 * 1000
 const galleryGrantLifetime = 30 * 60 * 1000
 const sessions = new Map()
@@ -166,6 +168,7 @@ function requiredText(value, label, maximum = 500) {
 
 const app = express()
 app.disable('x-powered-by')
+app.use(compression())
 app.use(express.json({ limit: '1mb' }))
 app.use((request, response, next) => {
   const cookies = Object.fromEntries(
@@ -692,9 +695,17 @@ app.delete('/api/private-gallery/:id', (request, response) => {
   response.status(204).end()
 })
 
-app.use(express.static(path.join(root, 'dist')))
+app.use(express.static(distDirectory, {
+  maxAge: '1y',
+  immutable: true,
+  setHeaders(response, filename) {
+    if (!filename.includes(`${path.sep}assets${path.sep}`)) {
+      response.setHeader('Cache-Control', 'no-cache')
+    }
+  },
+}))
 app.get('*path', (_request, response) => {
-  response.sendFile(path.join(root, 'dist', 'index.html'))
+  response.sendFile(path.join(distDirectory, 'index.html'))
 })
 
 app.use((error, _request, response, _next) => {

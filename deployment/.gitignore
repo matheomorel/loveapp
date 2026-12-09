@@ -1,0 +1,5 @@
+server/data/loveapp.json
+server/uploads/*
+!server/uploads/.gitkeep
+server/private-uploads/*
+server/data/private-uploads/*
