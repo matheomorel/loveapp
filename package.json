@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "build": "node --check server/index.mjs && node -e \"require('node:fs').accessSync('dist/index.html')\"",
     "start": "node server/index.mjs"
   },
   "dependencies": {
